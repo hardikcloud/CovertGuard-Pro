@@ -1,0 +1,9 @@
+cryptography
+Pillow
+PyPDF2
+librosa
+scipy
+pyzbar
+click
+numpy
+pytest
