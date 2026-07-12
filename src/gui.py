@@ -1,10 +1,11 @@
-"""CovertGuard Pro — Desktop GUI Application (tkinter)."""
+"""CovertGuard Pro — Professional dark-blue desktop GUI."""
 
 import os
-import sys
+import json
+import time
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, scrolledtext
+from tkinter import filedialog, messagebox
 
 from .keygen import secret_key_exists, create_decryptor
 from .crypto import KeyCryptoEngine
@@ -18,727 +19,682 @@ from .stego_office import (
 )
 from .detector import detect_steganography, scan_directory
 
+# ── Theme colors ──────────────────────────────────────────────────────
+BG       = "#0f1923"
+BG_DARK  = "#0b1219"
+BG_CARD  = "#131d27"
+BG_SIDE  = "#0d151e"
+BG_INPUT = "#0b1219"
+BORDER   = "#1c2a38"
+BLUE     = "#2f81f7"
+BLUE_L   = "#58a6ff"
+GREEN    = "#3fb950"
+RED      = "#f85149"
+AMBER    = "#d29922"
+FG       = "#e6edf3"
+FG2      = "#8b949e"
+FG3      = "#484f58"
 
-BG = "#111827"
-BG_CARD = "#1f2937"
-BG_INPUT = "#374151"
-FG = "#f9fafb"
-FG_DIM = "#9ca3af"
-ACCENT = "#10b981"
-ACCENT_DIM = "#059669"
-RED = "#ef4444"
-YELLOW = "#f59e0b"
-BORDER = "#374151"
-BORDER_HOVER = "#10b981"
+F_TITLE = ("Segoe UI", 11, "bold")
+F_BIG   = ("Segoe UI", 13, "bold")
+F_MED   = ("Segoe UI", 11)
+F_REG   = ("Segoe UI", 10)
+F_SM    = ("Segoe UI", 9)
+F_HUGE  = ("Segoe UI", 18, "bold")
+F_STAT  = ("Segoe UI", 16, "bold")
 
-FONT_TITLE = ("Helvetica", 20, "bold")
-FONT_SUBTITLE = ("Helvetica", 11)
-FONT_BTN = ("Helvetica", 11, "bold")
-FONT_BTN_BIG = ("Helvetica", 13, "bold")
-FONT_LABEL = ("Helvetica", 10)
-FONT_BODY = ("Courier", 10)
-FONT_SMALL = ("Helvetica", 9)
+HOME = os.path.expanduser("~")
+ENCRYPTED_DIR = os.path.join(HOME, "encrypted")
 
-FILETYPES_ALL = [
-    ("All supported", "*.png *.jpg *.jpeg *.bmp *.gif *.wav *.pdf *.mp4 *.avi *.mkv *.mov *.docx *.xlsx"),
-    ("All files", "*.*"),
-]
+FTYPES = [("All supported",
+           "*.png *.jpg *.jpeg *.bmp *.gif *.wav *.pdf *.mp4 *.avi *.mkv *.mov *.docx *.xlsx"),
+          ("All files", "*.*")]
 
 
-def _detect_format(path: str) -> str:
-    ext = os.path.splitext(path)[1].lower()
-    if ext in (".jpg", ".jpeg", ".png", ".bmp", ".gif"):
-        return "image"
-    if ext in (".wav", ".mp3", ".flac"):
-        return "audio"
-    if ext == ".pdf":
-        return "pdf"
-    if ext in (".mp4", ".avi", ".mkv", ".mov"):
-        return "video"
-    if ext in (".docx", ".xlsx"):
-        return "office"
+def _fmt(p):
+    e = os.path.splitext(p)[1].lower()
+    if e in (".jpg", ".jpeg", ".png", ".bmp", ".gif"): return "image"
+    if e in (".wav",): return "audio"
+    if e == ".pdf": return "pdf"
+    if e in (".mp4", ".avi", ".mkv", ".mov"): return "video"
+    if e in (".docx", ".xlsx"): return "office"
     return "unknown"
 
 
-class CovertGuardApp(tk.Tk):
+def _stats_path():
+    d = os.path.join(ENCRYPTED_DIR, "history")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "stats.json")
+
+
+def _load_stats():
+    p = _stats_path()
+    if os.path.exists(p):
+        try:
+            with open(p) as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"hidden": 0, "extracted": 0, "scans": 0, "threats": 0,
+            "file_types": {}, "scan_results": {"clean": 0, "suspicious": 0}}
+
+
+def _save_stats(data):
+    p = _stats_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        json.dump(data, f, indent=2)
+
+
+# ── Reusable Widgets ──────────────────────────────────────────────────
+
+class Btn(tk.Canvas):
+    def __init__(self, parent, text, color=BLUE, cmd=None, w=150, h=32, **kw):
+        super().__init__(parent, width=w, height=h, bg=BG_CARD,
+                         highlightthickness=0, cursor="hand2", **kw)
+        self._color = color
+        self._cmd = cmd
+        self._cw = w
+        self._ch = h
+        self._text = text
+        self._draw()
+        self.bind("<Button-1>", lambda e: self._cmd() if self._cmd else None)
+
+    def _draw(self):
+        self.delete("all")
+        self.create_rectangle(0, 0, self._cw, self._ch,
+                              fill=self._color, outline="", width=0)
+        self.create_text(self._cw // 2, self._ch // 2, text=self._text,
+                         fill="#ffffff", font=F_REG, anchor="center")
+
+    def set_text(self, t):
+        self._text = t
+        self._draw()
+
+
+class OutlineBtn(tk.Canvas):
+    def __init__(self, parent, text, cmd=None, w=80, h=28, **kw):
+        super().__init__(parent, width=w, height=h, bg=BG_CARD,
+                         highlightthickness=0, cursor="hand2", **kw)
+        self._cmd = cmd
+        self._cw = w
+        self._ch = h
+        self._text = text
+        self._draw()
+        self.bind("<Button-1>", lambda e: self._cmd() if self._cmd else None)
+
+    def _draw(self):
+        self.delete("all")
+        self.create_rectangle(0, 0, self._cw, self._ch,
+                              fill="", outline=BORDER, width=1)
+        self.create_text(self._cw // 2, self._ch // 2, text=self._text,
+                         fill=FG2, font=F_SM, anchor="center")
+
+
+class FileEntry(tk.Frame):
+    def __init__(self, parent, label, placeholder="No file selected"):
+        super().__init__(parent, bg=BG_CARD)
+        self.grid_columnconfigure(1, weight=1)
+        tk.Label(self, text=label, bg=BG_CARD, fg=FG2, font=F_SM,
+                 anchor="w").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.var = tk.StringVar(value=placeholder)
+        tk.Label(self, textvariable=self.var, bg=BG_INPUT, fg=FG2,
+                 font=F_SM, anchor="w", padx=8, pady=4,
+                 highlightthickness=1, highlightbackground=BORDER,
+                 highlightcolor=BLUE_L).grid(row=0, column=1, sticky="ew")
+
+
+# ── App ───────────────────────────────────────────────────────────────
+
+class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("CovertGuard Pro v1.0.0")
+        self.title("CovertGuard Pro")
         self.geometry("1000x680")
-        self.minsize(800, 560)
+        self.minsize(800, 550)
         self.configure(bg=BG)
-
-        self.status_var = tk.StringVar(value="Ready")
-
-        self._apply_theme()
-        self._ensure_key()
-
-        self.current_page = None
-        self.pages = {}
-
-        self._build_sidebar()
-        self._build_content_area()
-        self._build_pages()
-        self._build_status_bar()
-
-        self.show_page("dashboard")
-
-    def _apply_theme(self):
-        style = ttk.Style(self)
-        style.theme_use("clam")
-
-        style.configure(".", background=BG, foreground=FG, borderwidth=0, font=FONT_LABEL)
-        style.configure("TFrame", background=BG)
-        style.configure("TLabel", background=BG, foreground=FG, font=FONT_LABEL)
-        style.configure("Card.TLabel", background=BG_CARD, foreground=FG, font=FONT_LABEL)
-        style.configure("Title.TLabel", background=BG, foreground=FG, font=FONT_TITLE)
-        style.configure("Subtitle.TLabel", background=BG, foreground=FG_DIM, font=FONT_SUBTITLE)
-        style.configure("Accent.TLabel", background=BG, foreground=ACCENT, font=FONT_LABEL)
-        style.configure("CardTitle.TLabel", background=BG_CARD, foreground=FG,
-                         font=("Helvetica", 12, "bold"))
-        style.configure("CardDesc.TLabel", background=BG_CARD, foreground=FG_DIM, font=FONT_SMALL)
-
-        style.configure("Accent.TButton", background=ACCENT, foreground="#ffffff",
-                         font=FONT_BTN, padding=(14, 8))
-        style.map("Accent.TButton",
-                   background=[("active", ACCENT_DIM), ("disabled", BORDER)],
-                   foreground=[("disabled", FG_DIM)])
-
-        style.configure("Dark.TEntry", fieldbackground=BG_INPUT, foreground=FG,
-                         insertcolor=FG, borderwidth=1, relief="flat")
-        style.map("Dark.TEntry", fieldbackground=[("focus", "#4b5563")])
-
-        style.configure("Horizontal.TProgressbar", background=ACCENT,
-                         troughcolor=BG_INPUT, borderwidth=0)
-
-    def _ensure_key(self):
+        self.page = None
+        os.makedirs(ENCRYPTED_DIR, exist_ok=True)
+        self._build()
         if not secret_key_exists():
-            self.status_var.set("Generating decryption key...")
             create_decryptor()
-            self.status_var.set("Key generated. Give decryptor.py to recipients.")
+        self.show("dashboard")
 
-    def _build_sidebar(self):
-        sidebar = tk.Frame(self, bg="#0d1117", width=200)
-        sidebar.pack(side="left", fill="y")
-        sidebar.pack_propagate(False)
+    def _build(self):
+        body = tk.Frame(self, bg=BG)
+        body.pack(fill="both", expand=True)
+        self._build_sidebar(body)
+        content = tk.Frame(body, bg=BG)
+        content.pack(side="left", fill="both", expand=True)
+        self._build_pages(content)
+        self._build_statusbar()
 
-        tk.Label(sidebar, text="CovertGuard", bg="#0d1117", fg=ACCENT,
-                 font=("Helvetica", 14, "bold")).pack(pady=(24, 4))
-        tk.Label(sidebar, text="v1.0.0", bg="#0d1117", fg=FG_DIM,
-                 font=FONT_SMALL).pack(pady=(0, 20))
+    def _build_sidebar(self, parent):
+        sb = tk.Frame(parent, bg=BG_SIDE, width=190)
+        sb.pack(side="left", fill="y")
+        sb.pack_propagate(False)
 
-        tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16)
+        tk.Frame(sb, bg=BLUE, height=2).pack(fill="x")
+        tk.Label(sb, text="CovertGuard Pro", bg=BG_SIDE, fg=BLUE,
+                 font=F_TITLE, anchor="w", padx=12, pady=10).pack(fill="x")
+        tk.Frame(sb, bg=BORDER, height=1).pack(fill="x", padx=12)
 
-        self.nav_buttons = {}
-        nav_items = [
-            ("dashboard", "  Dashboard"),
-            ("hide", "  Hide Message"),
-            ("extract", "  Extract Message"),
-            ("detect", "  Detect Stego"),
-            ("about", "  About"),
-        ]
-        for page_name, label in nav_items:
-            btn = tk.Label(sidebar, text=label, bg="#0d1117", fg=FG_DIM,
-                           font=("Helvetica", 11), anchor="w", padx=16, pady=10,
-                           cursor="hand2")
-            btn.pack(fill="x")
-            btn.bind("<Button-1>", lambda e, p=page_name: self.show_page(p))
-            btn.bind("<Enter>", lambda e, b=btn: b.config(fg=FG, bg="#1a2332"))
-            btn.bind("<Leave>", lambda e, b=btn, p=page_name: self._nav_leave(b, p))
-            self.nav_buttons[page_name] = btn
+        self._nav = {}
+        for name, label in [("dashboard", "  Dashboard"), ("hide", "  Hide Message"),
+                             ("extract", "  Extract Message"), ("detect", "  Detect"),
+                             ("about", "  About")]:
+            b = tk.Label(sb, text=label, bg=BG_SIDE, fg=FG2, font=F_MED,
+                         anchor="w", padx=12, pady=7, cursor="hand2")
+            b.pack(fill="x")
+            b.bind("<Button-1>", lambda e, n=name: self.show(n))
+            b.bind("<Enter>", lambda e, w=b: w.configure(fg=FG))
+            b.bind("<Leave>", lambda e, w=b: w.configure(
+                fg=BLUE if self.page == w["text"].strip() else FG2))
+            self._nav[name] = b
 
-        tk.Frame(sidebar, bg="#0d1117").pack(fill="both", expand=True)
-        tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16)
-        tk.Label(sidebar, text="AES-256 Encryption", bg="#0d1117", fg=FG_DIM,
-                 font=FONT_SMALL).pack(pady=(8, 4))
-        tk.Label(sidebar, text="Pure Python", bg="#0d1117", fg=FG_DIM,
-                 font=FONT_SMALL).pack(pady=(0, 16))
+        tk.Frame(sb, bg=BG_SIDE).pack(fill="both", expand=True)
+        tk.Frame(sb, bg=BORDER, height=1).pack(fill="x", padx=12)
+        info = tk.Frame(sb, bg=BG_SIDE)
+        info.pack(fill="x", padx=12, pady=8)
+        for t in ["AES-256-CBC", "PBKDF2 100K", "HMAC-SHA256"]:
+            tk.Label(info, text=t, bg=BG_SIDE, fg=FG3, font=F_SM, anchor="w").pack(fill="x")
 
-    def _nav_leave(self, btn, page_name):
-        if self.current_page != page_name:
-            btn.config(fg=FG_DIM, bg="#0d1117")
+    def _build_pages(self, parent):
+        self._pages = {}
+        for Cls in (DashboardPage, HidePage, ExtractPage, DetectPage, AboutPage):
+            p = Cls(parent, self)
+            p.place(x=0, y=0, relwidth=1, relheight=1)
+            self._pages[Cls.key] = p
 
-    def _build_content_area(self):
-        self.content = tk.Frame(self, bg=BG)
-        self.content.pack(side="left", fill="both", expand=True)
-
-    def _build_pages(self):
-        self.pages["dashboard"] = DashboardPage(self.content, self)
-        self.pages["hide"] = HidePage(self.content, self)
-        self.pages["extract"] = ExtractPage(self.content, self)
-        self.pages["detect"] = DetectPage(self.content, self)
-        self.pages["about"] = AboutPage(self.content, self)
-
-        for page in self.pages.values():
-            page.place(x=0, y=0, relwidth=1, relheight=1)
-
-        self.show_page("dashboard")
-
-    def _build_status_bar(self):
-        bar = tk.Frame(self, bg=BG_CARD, height=32)
+    def _build_statusbar(self):
+        bar = tk.Frame(self, bg=BG_DARK, height=24)
         bar.pack(side="bottom", fill="x")
         bar.pack_propagate(False)
-        tk.Frame(bar, bg=ACCENT, height=2).pack(side="top", fill="x")
-        tk.Label(bar, textvariable=self.status_var, bg=BG_CARD, fg=FG_DIM,
-                 font=FONT_SMALL, anchor="w", padx=12).pack(fill="both", expand=True)
+        tk.Frame(bar, bg=BORDER, height=1).pack(side="top", fill="x")
+        self._status_var = tk.StringVar(value="Ready")
+        tk.Label(bar, textvariable=self._status_var, bg=BG_DARK, fg=FG3,
+                 font=F_SM, anchor="w", padx=10).pack(fill="both", expand=True)
 
-    def show_page(self, name):
-        if self.current_page:
-            old_btn = self.nav_buttons.get(self.current_page)
-            if old_btn:
-                old_btn.config(fg=FG_DIM, bg="#0d1117")
-
-        self.current_page = name
-        new_btn = self.nav_buttons.get(name)
-        if new_btn:
-            new_btn.config(fg="#ffffff", bg="#1a2332")
-
-        self.pages[name].tkraise()
+    def show(self, name):
+        if self.page and self.page in self._nav:
+            self._nav[self.page].configure(bg=BG_SIDE, fg=FG2)
+        self.page = name
+        if name in self._nav:
+            self._nav[name].configure(bg=BG_SIDE, fg=BLUE)
+        self._pages[name].tkraise()
         if name == "dashboard":
-            self.status_var.set("Ready")
+            self._status_var.set("Ready")
+            self._pages["dashboard"].refresh()
 
-    def set_status(self, text):
-        self.status_var.set(text)
+    def set_status(self, t):
+        self._status_var.set(t)
+
+
+# ── Dashboard ─────────────────────────────────────────────────────────
+
+class MetricCard(tk.Frame):
+    def __init__(self, parent, label, value="0", color=BLUE):
+        super().__init__(parent, bg=BG_CARD, highlightthickness=1,
+                         highlightbackground=BORDER)
+        self.grid_columnconfigure(0, weight=1)
+        self._value_var = tk.StringVar(value=value)
+        tk.Frame(self, bg=color, height=2).grid(row=0, column=0, sticky="ew")
+        tk.Label(self, text=label, bg=BG_CARD, fg=FG2, font=F_SM,
+                 anchor="w", padx=10).grid(row=1, column=0, sticky="w", pady=(6, 1))
+        tk.Label(self, textvariable=self._value_var, bg=BG_CARD, fg=FG,
+                 font=F_STAT, anchor="w", padx=10).grid(row=2, column=0, sticky="w", pady=(0, 8))
+
+    def set_value(self, v):
+        self._value_var.set(str(v))
 
 
 class DashboardPage(tk.Frame):
-    def __init__(self, parent, app: CovertGuardApp):
+    key = "dashboard"
+    def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
         self.app = app
+        self._build()
 
-        center = tk.Frame(self, bg=BG)
-        center.place(relx=0.5, rely=0.42, anchor="center")
+    def _build(self):
+        main = tk.Frame(self, bg=BG)
+        main.pack(fill="both", expand=True, padx=20, pady=16)
 
-        tk.Label(center, text="CovertGuard Pro", bg=BG, fg=FG,
-                 font=("Helvetica", 26, "bold")).pack(pady=(0, 4))
-        tk.Label(center, text="Encrypted Steganography Forensics Suite", bg=BG,
-                 fg=FG_DIM, font=FONT_SUBTITLE).pack(pady=(0, 28))
+        tk.Label(main, text="Dashboard", bg=BG, fg=FG, font=F_HUGE).pack(anchor="w")
+        tk.Frame(main, bg=BORDER, height=1).pack(fill="x", pady=(6, 12))
 
-        cards_frame = tk.Frame(center, bg=BG)
-        cards_frame.pack()
-        cards_frame.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="c")
-        cards_frame.grid_rowconfigure(0, weight=1)
+        metrics_row = tk.Frame(main, bg=BG)
+        metrics_row.pack(fill="x", pady=(0, 12))
+        metrics_row.grid_columnconfigure((0, 1, 2, 3), weight=1)
 
-        self._make_card(cards_frame, 0, 0, "HIDE", "Embed secret\nmessage in file",
-                        lambda: app.show_page("hide"), "#3b82f6")
-        self._make_card(cards_frame, 0, 1, "EXTRACT", "Reveal hidden\nmessage",
-                        lambda: app.show_page("extract"), "#8b5cf6")
-        self._make_card(cards_frame, 0, 2, "DETECT", "Scan for hidden\ndata",
-                        lambda: app.show_page("detect"), "#f59e0b")
-        self._make_card(cards_frame, 0, 3, "ABOUT", "How it\nworks",
-                        lambda: app.show_page("about"), "#6b7280")
+        self.mc_hidden = MetricCard(metrics_row, "Files Hidden", "0", BLUE)
+        self.mc_hidden.grid(row=0, column=0, padx=(0, 6), sticky="nsew")
+        self.mc_extracted = MetricCard(metrics_row, "Extracted", "0", GREEN)
+        self.mc_extracted.grid(row=0, column=1, padx=3, sticky="nsew")
+        self.mc_scans = MetricCard(metrics_row, "Scans", "0", AMBER)
+        self.mc_scans.grid(row=0, column=2, padx=3, sticky="nsew")
+        self.mc_threats = MetricCard(metrics_row, "Threats", "0", RED)
+        self.mc_threats.grid(row=0, column=3, padx=(6, 0), sticky="nsew")
 
-    def _make_card(self, parent, row, col, title, desc, cmd, color):
-        card = tk.Frame(parent, bg=BG_CARD, bd=0, highlightthickness=2,
-                        highlightbackground=BORDER, cursor="hand2",
-                        highlightcolor=color, width=180, height=160)
-        card.grid(row=row, column=col, padx=10, pady=10, sticky="nsew")
-        card.grid_propagate(False)
+        self.status_label = tk.Label(main, text="No data yet. Hide a message or run a scan.",
+                                     bg=BG, fg=FG3, font=F_SM, anchor="w")
+        self.status_label.pack(fill="x", pady=(8, 0))
 
-        accent_bar = tk.Frame(card, bg=color, height=4)
-        accent_bar.pack(fill="x", side="top")
+    def refresh(self):
+        data = _load_stats()
+        hidden = data.get("hidden", 0)
+        extracted = data.get("extracted", 0)
+        scans = data.get("scans", 0)
+        threats = data.get("threats", 0)
 
-        inner = tk.Frame(card, bg=BG_CARD)
-        inner.pack(fill="both", expand=True, padx=20, pady=(16, 16))
+        self.mc_hidden.set_value(hidden)
+        self.mc_extracted.set_value(extracted)
+        self.mc_scans.set_value(scans)
+        self.mc_threats.set_value(threats)
 
-        tk.Label(inner, text=title, bg=BG_CARD, fg=color,
-                 font=("Helvetica", 14, "bold")).pack(anchor="w")
-        tk.Label(inner, text=desc, bg=BG_CARD, fg=FG_DIM,
-                 font=FONT_SMALL, justify="left").pack(anchor="w", pady=(8, 0))
+        if hidden or extracted or scans:
+            self.status_label.configure(
+                text=f"Hidden: {hidden} | Extracted: {extracted} | Scans: {scans} | Threats: {threats}")
+        else:
+            self.status_label.configure(text="No data yet. Hide a message or run a scan.")
 
-        def on_enter(e):
-            card.config(highlightbackground=color)
-        def on_leave(e):
-            card.config(highlightbackground=BORDER)
-        def on_click(e):
-            cmd()
 
-        for w in (card, inner, accent_bar):
-            w.bind("<Enter>", on_enter)
-            w.bind("<Leave>", on_leave)
-            w.bind("<Button-1>", on_click)
 
-        for child in inner.winfo_children():
-            child.bind("<Enter>", on_enter)
-            child.bind("<Leave>", on_leave)
-            child.bind("<Button-1>", on_click)
-
+# ── Hide Page ─────────────────────────────────────────────────────────
 
 class HidePage(tk.Frame):
-    def __init__(self, parent, app: CovertGuardApp):
+    key = "hide"
+    def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
         self.app = app
         self.file_path = ""
+        self._build()
 
-        self._build_ui()
+    def _build(self):
+        main = tk.Frame(self, bg=BG)
+        main.pack(fill="both", expand=True, padx=24, pady=16)
+        main.grid_columnconfigure(1, weight=1)
+        main.grid_rowconfigure(4, weight=1)
 
-    def _build_ui(self):
-        header = tk.Frame(self, bg=BG)
-        header.pack(fill="x", padx=30, pady=(24, 4))
-        tk.Label(header, text="Hide Secret Message", bg=BG, fg=FG,
-                 font=FONT_TITLE).pack(side="left")
-        tk.Label(header, text="Embed an encrypted message inside a carrier file",
-                 bg=BG, fg=FG_DIM, font=FONT_SUBTITLE).pack(side="left", padx=(16, 0))
+        tk.Label(main, text="Hide Secret Message", bg=BG, fg=FG,
+                 font=F_BIG).grid(row=0, column=0, columnspan=3, sticky="w")
+        tk.Frame(main, bg=BORDER, height=1).grid(row=1, column=0, columnspan=3,
+                                                   sticky="ew", pady=(4, 8))
 
-        tk.Frame(self, bg=BORDER, height=1).pack(fill="x", padx=30, pady=(12, 16))
+        self.frow = FileEntry(main, "Carrier File")
+        self.frow.grid(row=2, column=1, sticky="ew", pady=(0, 4))
+        OutlineBtn(main, "Browse", cmd=self._bf, w=70, h=26).grid(
+            row=2, column=2, padx=(6, 0), pady=(0, 4))
 
-        form = tk.Frame(self, bg=BG)
-        form.pack(fill="both", expand=True, padx=30, pady=(0, 20))
-        form.grid_columnconfigure(1, weight=1)
-        form.grid_rowconfigure(3, weight=1)
+        self.fmt_label = tk.Label(main, text="", bg=BG, fg=BLUE_L, font=F_SM)
+        self.fmt_label.grid(row=3, column=1, columnspan=2, sticky="w", pady=(0, 2))
 
-        tk.Label(form, text="Carrier File", bg=BG, fg=FG,
-                 font=FONT_BTN).grid(row=0, column=0, sticky="w", pady=(0, 6))
+        tk.Label(main, text="Secret Message", bg=BG, fg=FG2,
+                 font=F_SM).grid(row=4, column=0, sticky="nw", padx=(0, 8), pady=(0, 2))
+        self.msg_text = tk.Text(main, bg=BG_INPUT, fg=FG, insertbackground=FG,
+                                font=F_REG, relief="flat", height=6, wrap="word",
+                                bd=0, padx=8, pady=4, highlightthickness=1,
+                                highlightbackground=BORDER, highlightcolor=BLUE_L,
+                                selectbackground=BLUE, selectforeground="#fff")
+        self.msg_text.grid(row=4, column=1, columnspan=2, sticky="nsew", pady=(0, 6))
 
-        file_row = tk.Frame(form, bg=BG)
-        file_row.grid(row=0, column=1, sticky="ew", pady=(0, 12))
-        file_row.grid_columnconfigure(0, weight=1)
+        save_frame = tk.Frame(main, bg=BG)
+        save_frame.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(0, 6))
+        save_frame.grid_columnconfigure(1, weight=1)
 
-        self.file_var = tk.StringVar(value="No file selected")
-        tk.Label(file_row, textvariable=self.file_var, bg=BG_INPUT, fg=FG_DIM,
-                 font=FONT_SMALL, anchor="w", padx=10, pady=8).grid(row=0, column=0, sticky="ew")
+        tk.Label(save_frame, text="Folder", bg=BG, fg=FG2, font=F_SM,
+                 anchor="w").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=(0, 4))
+        self.folder_var = tk.StringVar(value=ENCRYPTED_DIR)
+        tk.Label(save_frame, textvariable=self.folder_var, bg=BG_INPUT, fg=FG2,
+                 font=F_SM, anchor="w", padx=8, pady=3,
+                 highlightthickness=1, highlightbackground=BORDER,
+                 highlightcolor=BLUE_L).grid(row=0, column=1, sticky="ew", padx=(0, 6))
+        OutlineBtn(save_frame, "Choose", cmd=self._choose_folder, w=70, h=26).grid(
+            row=0, column=2)
 
-        ttk.Button(file_row, text="Browse", style="Accent.TButton",
-                   command=self._browse_file).grid(row=0, column=1, padx=(8, 0))
+        tk.Label(save_frame, text="File name", bg=BG, fg=FG2, font=F_SM,
+                 anchor="w").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(4, 0))
+        self.fname_var = tk.StringVar(value="")
+        tk.Entry(save_frame, textvariable=self.fname_var, bg=BG_INPUT, fg=FG,
+                 insertbackground=FG, font=F_SM, relief="flat",
+                 highlightthickness=1, highlightbackground=BORDER,
+                 highlightcolor=BLUE_L).grid(row=1, column=1, columnspan=2, sticky="ew",
+                                             pady=(4, 0))
 
-        self.format_var = tk.StringVar()
-        fmt_row = tk.Frame(form, bg=BG)
-        fmt_row.grid(row=1, column=1, sticky="w", pady=(0, 12))
-        tk.Label(fmt_row, text="Format: ", bg=BG, fg=FG_DIM, font=FONT_SMALL).pack(side="left")
-        tk.Label(fmt_row, textvariable=self.format_var, bg=BG, fg=ACCENT,
-                 font=FONT_SMALL).pack(side="left")
+        bot = tk.Frame(main, bg=BG)
+        bot.grid(row=6, column=1, columnspan=2, sticky="e", pady=(2, 0))
+        self.go_btn = Btn(bot, "Hide Message", cmd=self._go)
+        self.go_btn.pack()
 
-        tk.Label(form, text="Message", bg=BG, fg=FG,
-                 font=FONT_BTN).grid(row=2, column=0, sticky="nw", pady=(0, 6))
+    def _bf(self):
+        p = filedialog.askopenfilename(filetypes=FTYPES, initialdir=HOME)
+        if p:
+            self.file_path = p
+            n = os.path.basename(p)
+            self.frow.var.set(n if len(n) < 45 else n[:42] + "...")
+            self.fmt_label.configure(text=f"Format: {_fmt(p).upper()}")
+            base = os.path.splitext(n)[0]
+            self.fname_var.set(f"{base}_hidden.png")
 
-        self.msg_text = scrolledtext.ScrolledText(
-            form, bg=BG_INPUT, fg=FG, insertbackground=FG,
-            font=FONT_BODY, relief="flat", height=8, wrap="word",
-            selectbackground=ACCENT, selectforeground="#ffffff",
-            bd=0, padx=10, pady=8,
-        )
-        self.msg_text.grid(row=3, column=1, sticky="nsew", pady=(0, 12))
+    def _choose_folder(self):
+        d = filedialog.askdirectory(initialdir=HOME, title="Choose output folder")
+        if d:
+            self.folder_var.set(d)
 
-        tk.Label(form, text="Output File", bg=BG, fg=FG,
-                 font=FONT_BTN).grid(row=4, column=0, sticky="w", pady=(0, 6))
-
-        out_row = tk.Frame(form, bg=BG)
-        out_row.grid(row=4, column=1, sticky="ew", pady=(0, 16))
-        out_row.grid_columnconfigure(0, weight=1)
-
-        self.out_var = tk.StringVar()
-        tk.Entry(out_row, textvariable=self.out_var, bg=BG_INPUT, fg=FG,
-                 insertbackground=FG, font=FONT_BODY, relief="flat",
-                 bd=0).grid(row=0, column=0, sticky="ew", ipady=6, ipadx=8)
-
-        ttk.Button(out_row, text="Browse", style="Accent.TButton",
-                   command=self._browse_out).grid(row=0, column=1, padx=(8, 0))
-
-        btn_row = tk.Frame(form, bg=BG)
-        btn_row.grid(row=5, column=1, sticky="e")
-
-        self.progress = ttk.Progressbar(btn_row, mode="indeterminate", length=100)
-        self.progress.grid(row=0, column=0, padx=(0, 12))
-
-        self.hide_btn = tk.Button(btn_row, text="  Hide Message  ", bg=ACCENT,
-                                   fg="#ffffff", font=FONT_BTN, relief="flat",
-                                   activebackground=ACCENT_DIM, activeforeground="#ffffff",
-                                   cursor="hand2", command=self._do_hide, bd=0,
-                                   padx=20, pady=8)
-        self.hide_btn.grid(row=0, column=1)
-
-    def _browse_file(self):
-        path = filedialog.askopenfilename(filetypes=FILETYPES_ALL)
-        if path:
-            self.file_path = path
-            name = os.path.basename(path)
-            if len(name) > 40:
-                name = name[:37] + "..."
-            self.file_var.set(name)
-            fmt = _detect_format(path)
-            self.format_var.set(fmt.upper())
-            if not self.out_var.get():
-                base, ext = os.path.splitext(path)
-                self.out_var.set(f"{base}_hidden.png")
-
-    def _browse_out(self):
-        path = filedialog.asksaveasfilename(
-            defaultextension=".png",
-            filetypes=[("PNG image", "*.png"), ("All files", "*.*")],
-        )
-        if path:
-            self.out_var.set(path)
-
-    def _do_hide(self):
+    def _go(self):
         if not self.file_path:
-            messagebox.showwarning("No file", "Select a carrier file first.")
+            messagebox.showwarning("Missing", "Select a carrier file.")
             return
         msg = self.msg_text.get("1.0", "end").strip()
         if not msg:
-            messagebox.showwarning("Empty", "Type your secret message.")
-            return
-        out = self.out_var.get().strip()
-        if not out:
-            messagebox.showwarning("No output", "Specify an output file path.")
+            messagebox.showwarning("Missing", "Enter a secret message.")
             return
 
-        self.hide_btn.config(state="disabled", text="  Hiding...  ")
-        self.progress.start(10)
-        self.app.set_status("Encrypting and hiding message...")
+        out_dir = self.folder_var.get().strip()
+        os.makedirs(out_dir, exist_ok=True)
+        fname = self.fname_var.get().strip()
+        if not fname:
+            fname = os.path.splitext(os.path.basename(self.file_path))[0] + "_hidden.png"
+        if not os.path.splitext(fname)[1]:
+            fname += ".png"
+        out = os.path.join(out_dir, fname)
+
+        self.go_btn.set_text("Hiding...")
+        self.app.set_status("Encrypting and embedding...")
 
         def work():
             try:
-                engine = KeyCryptoEngine.from_decryptor()
-                encrypted = engine.encrypt(msg.encode("utf-8"))
-                fmt = _detect_format(self.file_path)
+                eng = KeyCryptoEngine.from_decryptor()
+                enc = eng.encrypt(msg.encode("utf-8"))
+                fmt = _fmt(self.file_path)
                 if fmt == "image":
-                    actual = hide_in_image(self.file_path, encrypted, out)
+                    r = hide_in_image(self.file_path, enc, out)
                 elif fmt == "audio":
-                    hide_in_audio(self.file_path, encrypted, out)
-                    actual = out
+                    hide_in_audio(self.file_path, enc, out); r = out
                 elif fmt == "pdf":
-                    hide_in_pdf(self.file_path, encrypted, out)
-                    actual = out
+                    hide_in_pdf(self.file_path, enc, out); r = out
                 elif fmt == "video":
-                    hide_in_video(self.file_path, encrypted, out)
-                    actual = out
+                    hide_in_video(self.file_path, enc, out); r = out
                 elif fmt == "office":
-                    ext = os.path.splitext(self.file_path)[1].lower()
-                    if ext == ".docx":
-                        hide_in_docx(self.file_path, encrypted, out)
-                    else:
-                        hide_in_xlsx(self.file_path, encrypted, out)
-                    actual = out
+                    e = os.path.splitext(self.file_path)[1].lower()
+                    (hide_in_docx if e == ".docx" else hide_in_xlsx)(self.file_path, enc, out)
+                    r = out
                 else:
-                    raise ValueError(f"Unsupported format: {fmt}")
-                self.after(0, lambda: self._done(actual))
-            except Exception as e:
-                self.after(0, lambda: self._fail(str(e)))
-
+                    raise ValueError(f"Unsupported: {fmt}")
+                stats = _load_stats()
+                stats["hidden"] = stats.get("hidden", 0) + 1
+                ft = stats.get("file_types", {})
+                ft[fmt] = ft.get(fmt, 0) + 1
+                stats["file_types"] = ft
+                _save_stats(stats)
+                self.after(0, lambda: self._ok(r))
+            except Exception as ex:
+                self.after(0, lambda e=str(ex): self._err(e))
         threading.Thread(target=work, daemon=True).start()
 
-    def _done(self, path):
-        self.progress.stop()
-        self.hide_btn.config(state="normal", text="  Hide Message  ")
-        self.app.set_status(f"Message hidden: {path}")
-        messagebox.showinfo("Success",
-                            f"Message hidden successfully!\n\nSaved to: {path}\n\n"
-                            f"Send this file to your recipient.")
+    def _ok(self, path):
+        self.go_btn.set_text("Hide Message")
+        self.app.set_status(f"Hidden: {os.path.basename(path)}")
+        messagebox.showinfo("Success", f"Message hidden!\n\nSaved to:\n{path}")
 
-    def _fail(self, err):
-        self.progress.stop()
-        self.hide_btn.config(state="normal", text="  Hide Message  ")
-        self.app.set_status("Error")
-        messagebox.showerror("Error", err)
+    def _err(self, e):
+        self.go_btn.set_text("Hide Message")
+        self.app.set_status(f"Error: {e}")
+        messagebox.showerror("Error", e)
 
+
+# ── Extract Page ──────────────────────────────────────────────────────
 
 class ExtractPage(tk.Frame):
-    def __init__(self, parent, app: CovertGuardApp):
+    key = "extract"
+    def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
         self.app = app
         self.file_path = ""
+        self._build()
 
-        self._build_ui()
+    def _build(self):
+        main = tk.Frame(self, bg=BG)
+        main.pack(fill="both", expand=True, padx=24, pady=16)
+        main.grid_columnconfigure(1, weight=1)
+        main.grid_rowconfigure(4, weight=1)
 
-    def _build_ui(self):
-        header = tk.Frame(self, bg=BG)
-        header.pack(fill="x", padx=30, pady=(24, 4))
-        tk.Label(header, text="Extract Secret Message", bg=BG, fg=FG,
-                 font=FONT_TITLE).pack(side="left")
-        tk.Label(header, text="Reveal a hidden message from a stego file",
-                 bg=BG, fg=FG_DIM, font=FONT_SUBTITLE).pack(side="left", padx=(16, 0))
+        tk.Label(main, text="Extract Secret Message", bg=BG, fg=FG,
+                 font=F_BIG).grid(row=0, column=0, columnspan=3, sticky="w")
+        tk.Frame(main, bg=BORDER, height=1).grid(row=1, column=0, columnspan=3,
+                                                   sticky="ew", pady=(4, 8))
 
-        tk.Frame(self, bg=BORDER, height=1).pack(fill="x", padx=30, pady=(12, 16))
+        self.frow = FileEntry(main, "Stego File")
+        self.frow.grid(row=2, column=1, sticky="ew", pady=(0, 4))
+        OutlineBtn(main, "Browse", cmd=self._bf, w=70, h=26).grid(
+            row=2, column=2, padx=(6, 0), pady=(0, 4))
 
-        form = tk.Frame(self, bg=BG)
-        form.pack(fill="both", expand=True, padx=30, pady=(0, 20))
-        form.grid_columnconfigure(1, weight=1)
-        form.grid_rowconfigure(2, weight=1)
+        bot = tk.Frame(main, bg=BG)
+        bot.grid(row=3, column=1, columnspan=2, sticky="ne", pady=(0, 4))
+        self.go_btn = Btn(bot, "Extract Message", cmd=self._go)
+        self.go_btn.pack()
 
-        tk.Label(form, text="Stego File", bg=BG, fg=FG,
-                 font=FONT_BTN).grid(row=0, column=0, sticky="w", pady=(0, 6))
+        tk.Label(main, text="Decrypted Message", bg=BG, fg=FG2,
+                 font=F_SM).grid(row=4, column=0, sticky="nw", padx=(0, 8), pady=(0, 2))
+        self.result = tk.Text(main, bg=BG_INPUT, fg=FG, font=F_REG, relief="flat",
+                              height=10, wrap="word", state="disabled", bd=0, padx=8,
+                              pady=6, highlightthickness=1, highlightbackground=BORDER,
+                              highlightcolor=BLUE_L)
+        self.result.grid(row=4, column=1, columnspan=2, sticky="nsew")
 
-        file_row = tk.Frame(form, bg=BG)
-        file_row.grid(row=0, column=1, sticky="ew", pady=(0, 12))
-        file_row.grid_columnconfigure(0, weight=1)
+    def _bf(self):
+        p = filedialog.askopenfilename(filetypes=FTYPES, initialdir=HOME)
+        if p:
+            self.file_path = p
+            n = os.path.basename(p)
+            self.frow.var.set(n if len(n) < 45 else n[:42] + "...")
 
-        self.file_var = tk.StringVar(value="No file selected")
-        tk.Label(file_row, textvariable=self.file_var, bg=BG_INPUT, fg=FG_DIM,
-                 font=FONT_SMALL, anchor="w", padx=10, pady=8).grid(row=0, column=0, sticky="ew")
-
-        ttk.Button(file_row, text="Browse", style="Accent.TButton",
-                   command=self._browse).grid(row=0, column=1, padx=(8, 0))
-
-        btn_row = tk.Frame(form, bg=BG)
-        btn_row.grid(row=1, column=1, sticky="e", pady=(0, 10))
-
-        self.progress = ttk.Progressbar(btn_row, mode="indeterminate", length=100)
-        self.progress.grid(row=0, column=0, padx=(0, 12))
-
-        self.extract_btn = tk.Button(btn_row, text="  Extract Message  ", bg="#8b5cf6",
-                                      fg="#ffffff", font=FONT_BTN, relief="flat",
-                                      activebackground="#7c3aed", activeforeground="#ffffff",
-                                      cursor="hand2", command=self._do_extract, bd=0,
-                                      padx=20, pady=8)
-        self.extract_btn.grid(row=0, column=1)
-
-        tk.Label(form, text="Decrypted Message", bg=BG, fg=FG,
-                 font=FONT_BTN).grid(row=2, column=0, sticky="nw", pady=(0, 6))
-
-        self.result_text = scrolledtext.ScrolledText(
-            form, bg=BG_CARD, fg=ACCENT, insertbackground=FG,
-            font=FONT_BODY, relief="flat", height=12, wrap="word",
-            state="disabled", selectbackground=ACCENT, selectforeground="#ffffff",
-            bd=0, padx=10, pady=8,
-        )
-        self.result_text.grid(row=2, column=1, sticky="nsew")
-
-    def _browse(self):
-        path = filedialog.askopenfilename(filetypes=FILETYPES_ALL)
-        if path:
-            self.file_path = path
-            name = os.path.basename(path)
-            if len(name) > 40:
-                name = name[:37] + "..."
-            self.file_var.set(name)
-
-    def _do_extract(self):
+    def _go(self):
         if not self.file_path:
-            messagebox.showwarning("No file", "Select a file with hidden data.")
+            messagebox.showwarning("Missing", "Select a file.")
             return
-
-        self.extract_btn.config(state="disabled", text="  Extracting...  ")
-        self.progress.start(10)
+        self.go_btn.set_text("Extracting...")
         self.app.set_status("Extracting and decrypting...")
 
         def work():
             try:
-                fmt = _detect_format(self.file_path)
-                if fmt == "image":
-                    data = extract_from_image(self.file_path)
-                elif fmt == "audio":
-                    data = extract_from_audio(self.file_path)
-                elif fmt == "pdf":
-                    data = extract_from_pdf(self.file_path)
-                elif fmt == "video":
-                    data = extract_from_video(self.file_path)
+                fmt = _fmt(self.file_path)
+                if fmt == "image": d = extract_from_image(self.file_path)
+                elif fmt == "audio": d = extract_from_audio(self.file_path)
+                elif fmt == "pdf": d = extract_from_pdf(self.file_path)
+                elif fmt == "video": d = extract_from_video(self.file_path)
                 elif fmt == "office":
-                    ext = os.path.splitext(self.file_path)[1].lower()
-                    if ext == ".docx":
-                        data = extract_from_docx(self.file_path)
-                    else:
-                        data = extract_from_xlsx(self.file_path)
-                else:
-                    raise ValueError(f"Unsupported format: {fmt}")
-
-                engine = KeyCryptoEngine.from_decryptor()
-                decrypted = engine.decrypt(data)
-                message = decrypted.decode("utf-8")
-                self.after(0, lambda: self._show_result(message))
-            except Exception as e:
-                self.after(0, lambda: self._fail(str(e)))
-
+                    e = os.path.splitext(self.file_path)[1].lower()
+                    d = (extract_from_docx if e == ".docx" else extract_from_xlsx)(self.file_path)
+                else: raise ValueError(f"Unsupported: {fmt}")
+                eng = KeyCryptoEngine.from_decryptor()
+                msg = eng.decrypt(d).decode("utf-8")
+                stats = _load_stats()
+                stats["extracted"] = stats.get("extracted", 0) + 1
+                _save_stats(stats)
+                self.after(0, lambda: self._ok(msg))
+            except Exception as ex:
+                err = str(ex)
+                if any(k in err.lower() for k in ("hmac", "padding", "aes", "decrypt",
+                    "struct", "corrupted", "magic", "unsupported", "invalid png")):
+                    err = "No hidden message found in this file."
+                self.after(0, lambda e=err: self._err(e))
         threading.Thread(target=work, daemon=True).start()
 
-    def _show_result(self, message):
-        self.progress.stop()
-        self.extract_btn.config(state="normal", text="  Extract Message  ")
-        self.result_text.config(state="normal")
-        self.result_text.delete("1.0", "end")
-        self.result_text.insert("1.0", message)
-        self.result_text.config(state="disabled")
-        self.app.set_status("Message extracted successfully")
+    def _ok(self, msg):
+        self.go_btn.set_text("Extract Message")
+        self.result.config(state="normal")
+        self.result.delete("1.0", "end")
+        self.result.insert("1.0", msg)
+        self.result.config(state="disabled")
+        self.app.set_status("Message extracted")
 
-    def _fail(self, err):
-        self.progress.stop()
-        self.extract_btn.config(state="normal", text="  Extract Message  ")
-        self.app.set_status("Extraction failed")
-        messagebox.showerror("Error", f"Extraction failed:\n{err}")
+    def _err(self, e):
+        self.go_btn.set_text("Extract Message")
+        self.app.set_status(f"Error: {e}")
+        messagebox.showerror("Error", e)
 
+
+# ── Detect Page ───────────────────────────────────────────────────────
 
 class DetectPage(tk.Frame):
-    def __init__(self, parent, app: CovertGuardApp):
+    key = "detect"
+    def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
         self.app = app
         self.scan_path = ""
+        self._build()
 
-        self._build_ui()
+    def _build(self):
+        main = tk.Frame(self, bg=BG)
+        main.pack(fill="both", expand=True, padx=24, pady=16)
+        main.grid_columnconfigure(1, weight=1)
+        main.grid_rowconfigure(4, weight=1)
 
-    def _build_ui(self):
-        header = tk.Frame(self, bg=BG)
-        header.pack(fill="x", padx=30, pady=(24, 4))
-        tk.Label(header, text="Detect Steganography", bg=BG, fg=FG,
-                 font=FONT_TITLE).pack(side="left")
-        tk.Label(header, text="Analyze files for hidden data (forensics)",
-                 bg=BG, fg=FG_DIM, font=FONT_SUBTITLE).pack(side="left", padx=(16, 0))
+        tk.Label(main, text="Detect Steganography", bg=BG, fg=FG,
+                 font=F_BIG).grid(row=0, column=0, columnspan=4, sticky="w")
+        tk.Frame(main, bg=BORDER, height=1).grid(row=1, column=0, columnspan=4,
+                                                   sticky="ew", pady=(4, 8))
 
-        tk.Frame(self, bg=BORDER, height=1).pack(fill="x", padx=30, pady=(12, 16))
+        self.path_var = tk.StringVar(value="No target selected")
+        tk.Label(main, textvariable=self.path_var, bg=BG_INPUT, fg=FG2, font=F_SM,
+                 anchor="w", padx=8, pady=3, highlightthickness=1,
+                 highlightbackground=BORDER).grid(row=2, column=1, sticky="ew",
+                                                  pady=(0, 4))
+        OutlineBtn(main, "File", cmd=self._bf, w=55, h=26).grid(
+            row=2, column=2, padx=(6, 3), pady=(0, 4))
+        OutlineBtn(main, "Folder", cmd=self._bd, w=55, h=26).grid(
+            row=2, column=3, pady=(0, 4))
 
-        ctrl = tk.Frame(self, bg=BG)
-        ctrl.pack(fill="x", padx=30)
+        bot = tk.Frame(main, bg=BG)
+        bot.grid(row=3, column=1, columnspan=3, sticky="ne", pady=(0, 4))
+        self.go_btn = Btn(bot, "Scan", color=RED, cmd=self._go)
+        self.go_btn.pack()
 
-        self.path_var = tk.StringVar(value="No file or directory selected")
-        tk.Label(ctrl, textvariable=self.path_var, bg=BG_INPUT, fg=FG_DIM,
-                 font=FONT_SMALL, anchor="w", padx=10, pady=8).pack(side="left", fill="x", expand=True)
+        tk.Label(main, text="Scan Results", bg=BG, fg=FG2,
+                 font=F_SM).grid(row=4, column=0, sticky="nw", padx=(0, 8), pady=(0, 2))
+        self.result = tk.Text(main, bg=BG_INPUT, fg=FG, font=F_REG, relief="flat",
+                              height=12, wrap="word", state="disabled", bd=0, padx=8,
+                              pady=6, highlightthickness=1, highlightbackground=BORDER,
+                              highlightcolor=BLUE_L)
+        self.result.grid(row=4, column=1, columnspan=3, sticky="nsew")
 
-        ttk.Button(ctrl, text="File", style="Accent.TButton",
-                   command=self._browse_file).pack(side="left", padx=(8, 4))
-        ttk.Button(ctrl, text="Directory", style="Accent.TButton",
-                   command=self._browse_dir).pack(side="left", padx=(0, 4))
+    def _bf(self):
+        p = filedialog.askopenfilename(filetypes=FTYPES, initialdir=HOME)
+        if p:
+            self.scan_path = p
+            n = os.path.basename(p)
+            self.path_var.set(n if len(n) < 55 else n[:52] + "...")
 
-        self.progress = ttk.Progressbar(ctrl, mode="indeterminate", length=80)
-        self.progress.pack(side="left", padx=(8, 4))
+    def _bd(self):
+        d = filedialog.askdirectory(initialdir=HOME)
+        if d:
+            self.scan_path = d
+            self.path_var.set(d if len(d) < 55 else "..." + d[-52:])
 
-        self.scan_btn = tk.Button(ctrl, text="  Scan  ", bg="#f59e0b",
-                                   fg="#111827", font=FONT_BTN, relief="flat",
-                                   activebackground="#d97706", activeforeground="#111827",
-                                   cursor="hand2", command=self._do_scan, bd=0,
-                                   padx=16, pady=6)
-        self.scan_btn.pack(side="left")
-
-        result_frame = tk.Frame(self, bg=BG_CARD, highlightthickness=1,
-                                 highlightbackground=BORDER)
-        result_frame.pack(fill="both", expand=True, padx=30, pady=(16, 20))
-
-        self.result_text = scrolledtext.ScrolledText(
-            result_frame, bg=BG_CARD, fg=FG, insertbackground=FG,
-            font=FONT_BODY, relief="flat", wrap="word",
-            state="disabled", selectbackground=ACCENT, selectforeground="#ffffff",
-            bd=0, padx=12, pady=10,
-        )
-        self.result_text.pack(fill="both", expand=True)
-
-    def _browse_file(self):
-        path = filedialog.askopenfilename(filetypes=FILETYPES_ALL)
-        if path:
-            self.scan_path = path
-            name = os.path.basename(path)
-            if len(name) > 50:
-                name = name[:47] + "..."
-            self.path_var.set(name)
-
-    def _browse_dir(self):
-        path = filedialog.askdirectory()
-        if path:
-            self.scan_path = path
-            name = path
-            if len(name) > 50:
-                name = "..." + name[-47:]
-            self.path_var.set(name)
-
-    def _do_scan(self):
+    def _go(self):
         if not self.scan_path:
-            messagebox.showwarning("No target", "Select a file or directory to scan.")
+            messagebox.showwarning("Missing", "Select a target.")
             return
-
-        self.scan_btn.config(state="disabled", text="  Scanning...  ")
-        self.progress.start(10)
+        self.go_btn.set_text("Scanning...")
         self.app.set_status("Scanning...")
 
         def work():
             try:
                 if os.path.isdir(self.scan_path):
-                    results = scan_directory(self.scan_path)
-                    suspicious = [r for r in results if r.get("is_suspicious", False)]
-                    lines = [f"Scanned {len(results)} files",
-                             f"Suspicious: {len(suspicious)}", ""]
-                    for r in suspicious:
-                        lines.append(f"  {r['file']}")
-                        lines.append(f"    entropy: {r.get('entropy', 'N/A')}")
-                        lines.append("")
-                    text = "\n".join(lines) if lines[2:] else "No suspicious files found."
+                    res = scan_directory(self.scan_path)
+                    sus = [r for r in res if r.get("is_suspicious")]
+                    lines = [f"Scanned {len(res)} files", f"Suspicious: {len(sus)}", ""]
+                    for r in sus:
+                        lines.append(f"  {r['file']}  (entropy: {r.get('entropy', 'N/A')})")
+                    txt = "\n".join(lines) if sus else lines[0] + "\n" + lines[1]
+                    self._save_stats(len(res), len(sus))
                 else:
                     r = detect_steganography(self.scan_path)
-                    lines = [
-                        f"File: {r['file']}",
-                        f"Entropy: {r.get('entropy', 'N/A')}",
-                        f"Suspicious: {r.get('is_suspicious', False)}",
-                    ]
-                    if "chi_square" in r:
-                        lines.append(f"Chi-Square: {r['chi_square']}")
-                    if "lsb_analysis" in r:
-                        lsb = r["lsb_analysis"]
-                        lines.append(f"LSB Imbalance: {lsb.get('imbalance', 'N/A')}")
-                    text = "\n".join(lines)
-                self.after(0, lambda: self._show(text))
-            except Exception as e:
-                self.after(0, lambda: self._fail(str(e)))
-
+                    lines = [f"File: {r['file']}", f"Entropy: {r.get('entropy', 'N/A')}",
+                             f"Suspicious: {r.get('is_suspicious', False)}"]
+                    if "chi_square" in r: lines.append(f"Chi-Square: {r['chi_square']}")
+                    if "lsb_analysis" in r: lines.append(f"LSB: {r['lsb_analysis'].get('imbalance','N/A')}")
+                    txt = "\n".join(lines)
+                    self._save_stats(1, 1 if r.get("is_suspicious") else 0)
+                self.after(0, lambda: self._ok(txt))
+            except Exception as ex:
+                self.after(0, lambda e=str(ex): self._err(e))
         threading.Thread(target=work, daemon=True).start()
 
-    def _show(self, text):
-        self.progress.stop()
-        self.scan_btn.config(state="normal", text="  Scan  ")
-        self.result_text.config(state="normal")
-        self.result_text.delete("1.0", "end")
-        self.result_text.insert("1.0", text)
-        self.result_text.config(state="disabled")
+    def _ok(self, t):
+        self.go_btn.set_text("Scan")
+        self.result.config(state="normal")
+        self.result.delete("1.0", "end")
+        self.result.insert("1.0", t)
+        self.result.config(state="disabled")
         self.app.set_status("Scan complete")
 
-    def _fail(self, err):
-        self.progress.stop()
-        self.scan_btn.config(state="normal", text="  Scan  ")
-        self.app.set_status("Scan failed")
-        messagebox.showerror("Error", f"Scan failed:\n{err}")
+    def _err(self, e):
+        self.go_btn.set_text("Scan")
+        self.app.set_status(f"Error: {e}")
+        messagebox.showerror("Error", e)
 
+    def _save_stats(self, total, suspicious):
+        stats = _load_stats()
+        stats["scans"] = stats.get("scans", 0) + 1
+        stats["threats"] = stats.get("threats", 0) + suspicious
+        sr = stats.get("scan_results", {"clean": 0, "suspicious": 0})
+        sr["clean"] = sr.get("clean", 0) + (total - suspicious)
+        sr["suspicious"] = sr.get("suspicious", 0) + suspicious
+        stats["scan_results"] = sr
+        _save_stats(stats)
+
+
+# ── About Page ────────────────────────────────────────────────────────
 
 class AboutPage(tk.Frame):
-    def __init__(self, parent, app: CovertGuardApp):
+    key = "about"
+    def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
         self.app = app
-        self._build_ui()
+        self._build()
 
-    def _build_ui(self):
-        header = tk.Frame(self, bg=BG)
-        header.pack(fill="x", padx=30, pady=(24, 4))
-        tk.Label(header, text="About CovertGuard Pro", bg=BG, fg=FG,
-                 font=FONT_TITLE).pack(side="left")
+    def _build(self):
+        main = tk.Frame(self, bg=BG)
+        main.pack(fill="both", expand=True, padx=24, pady=20)
 
-        tk.Frame(self, bg=BORDER, height=1).pack(fill="x", padx=30, pady=(12, 16))
+        tk.Label(main, text="About CovertGuard Pro", bg=BG, fg=FG,
+                 font=F_BIG).pack(anchor="w")
+        tk.Frame(main, bg=BORDER, height=1).pack(fill="x", pady=(6, 12))
 
-        info_frame = tk.Frame(self, bg=BG_CARD, highlightthickness=1,
-                               highlightbackground=BORDER)
-        info_frame.pack(fill="both", expand=True, padx=30, pady=(0, 20))
-
-        info = (
+        txt = tk.Text(main, bg=BG_CARD, fg=FG2, font=F_REG, relief="flat",
+                      wrap="word", bd=0, padx=12, pady=12, highlightthickness=1,
+                      highlightbackground=BORDER)
+        txt.pack(fill="both", expand=True)
+        txt.insert("1.0", (
             "CovertGuard Pro v1.0.0\n"
-            "Enterprise-Grade Encrypted Steganography & Detection\n\n"
-            "HOW IT WORKS:\n"
-            "  1. You hide a secret message inside a file\n"
-            "     (image, audio, PDF, video, DOCX, XLSX)\n"
-            "  2. Send the file to your recipient via email or USB\n"
-            "  3. Recipient runs decryptor.py and enters the file path\n"
-            "  4. The secret message is extracted and decrypted\n\n"
-            "SECURITY:\n"
-            "  - AES-256-CBC encryption with PBKDF2 (100,000 iterations)\n"
-            "  - HMAC-SHA256 for tamper detection\n"
-            "  - Secret key embedded in decryptor.py (distribute once)\n"
-            "  - Zero dependencies for the recipient\n\n"
-            "SUPPORTED FORMATS:\n"
-            "  Images:  PNG, JPG, BMP, GIF  (LSB steganography)\n"
-            "  Audio:   WAV                  (LSB steganography)\n"
-            "  PDF:     PDF                  (invisible text)\n"
-            "  Video:   MP4, AVI, MKV        (frame-level LSB)\n"
-            "  Office:  DOCX, XLSX           (metadata stego)\n\n"
-            "IMPORTANT:\n"
-            "  Messaging apps (WhatsApp, Telegram) RE-ENCODE images,\n"
-            "  which destroys hidden data. Use email or USB instead.\n"
-            "  JPEG carriers are auto-converted to PNG (lossless)."
-        )
-
-        text = scrolledtext.ScrolledText(
-            info_frame, bg=BG_CARD, fg=FG, font=FONT_BODY, relief="flat",
-            wrap="word", state="normal", bd=0, padx=16, pady=16,
-            selectbackground=ACCENT, selectforeground="#ffffff",
-        )
-        text.pack(fill="both", expand=True)
-        text.insert("1.0", info)
-        text.config(state="disabled")
+            "Encrypted Steganography Forensics Suite\n\n"
+            "How It Works\n"
+            "  1. Hide a secret message inside a file\n"
+            "  2. Send the file via email or USB\n"
+            "  3. Recipient runs decryptor.py\n"
+            "  4. Message is extracted and decrypted\n\n"
+            "Security\n"
+            "  AES-256-CBC + PBKDF2 (100,000 iterations)\n"
+            "  HMAC-SHA256 tamper detection\n"
+            "  Secret key embedded in decryptor.py\n"
+            "  Zero dependencies for recipient\n\n"
+            "Supported Formats\n"
+            "  Images:  PNG, JPG, BMP, GIF\n"
+            "  Audio:   WAV\n"
+            "  PDF:     PDF\n"
+            "  Video:   MP4, AVI, MKV\n"
+            "  Office:  DOCX, XLSX\n\n"
+            "Note\n"
+            "  Messaging apps re-encode images.\n"
+            "  Use email or USB for stego files.\n"
+            "  JPEG is auto-converted to PNG."
+        ))
+        txt.config(state="disabled")
 
 
 def main():
-    app = CovertGuardApp()
-    app.mainloop()
+    App().mainloop()
 
 
 if __name__ == "__main__":

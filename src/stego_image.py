@@ -202,20 +202,26 @@ class ImageStego:
     def _embed_png_extract(self, filepath) -> bytes:
         header, chunks, idat_indices = _parse_png_chunks(filepath)
         if header is None:
-            raise ValueError("Invalid PNG file")
+            raise ValueError("No hidden message found in this file")
 
         idat_data = b"".join(chunks[i][1] for i in idat_indices)
         raw_pixels = zlib.decompress(idat_data)
 
         pixel_indices = self._get_png_pixel_indices(header, chunks, idat_indices)
 
+        if len(pixel_indices) < 32:
+            raise ValueError("No hidden message found in this file")
+
         header_bits = [raw_pixels[i] for i in pixel_indices[:32]]
         header_bytes = self._bits_to_data(header_bits[:32])
+        if len(header_bytes) < 4:
+            raise ValueError("No hidden message found in this file")
+
         data_length = struct.unpack(">I", header_bytes)[0]
 
         total_bits = (4 + data_length) * 8
-        if total_bits > len(pixel_indices):
-            raise ValueError("Hidden data appears corrupted")
+        if total_bits > len(pixel_indices) or data_length > 10 * 1024 * 1024:
+            raise ValueError("No hidden message found in this file")
 
         data_bits = [raw_pixels[i] for i in pixel_indices[:total_bits]]
         payload = self._bits_to_data(data_bits)
@@ -280,11 +286,20 @@ class ImageStego:
         pixels = np.array(img)
         flat_pixels = pixels.flatten()
 
+        if len(flat_pixels) < 32:
+            raise ValueError("No hidden message found in this file")
+
         header_bits = flat_pixels[: self.MAX_HEADER * 8].tolist()
         header_bytes = self._bits_to_data(header_bits[:32])
+        if len(header_bytes) < 4:
+            raise ValueError("No hidden message found in this file")
+
         data_length = struct.unpack(">I", header_bytes)[0]
 
         total_bits = (4 + data_length) * 8
+        if total_bits > len(flat_pixels) or data_length > 10 * 1024 * 1024:
+            raise ValueError("No hidden message found in this file")
+
         data_bits = flat_pixels[:total_bits].tolist()
         payload = self._bits_to_data(data_bits)
         return payload[4:]
