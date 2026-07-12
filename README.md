@@ -17,6 +17,10 @@
   <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-purple" alt="Platform"/>
 </p>
 
+<p align="center">
+  <b>Author:</b> Hardik Prajapati — Pentester & Security Researcher
+</p>
+
 ---
 
 ## Dashboard
