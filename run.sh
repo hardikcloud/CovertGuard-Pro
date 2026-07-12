@@ -61,4 +61,4 @@ fi
 # --- Launch ---
 echo -e "${GREEN}[*] Starting CovertGuard Pro...${NC}"
 echo ""
-python -m src.cli
+python -m src.gui

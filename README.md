@@ -21,7 +21,7 @@
 ## Screenshot
 
 <p align="center">
-  <img src="screenshot.png" alt="CovertGuard Pro Interactive Menu" width="700"/>
+  <img src="screenshot.png" alt="CovertGuard Pro Desktop GUI" width="700"/>
 </p>
 
 ---
@@ -38,7 +38,7 @@ chmod +x run.sh
 The `run.sh` script automatically:
 - Creates a virtual environment (if not present)
 - Installs all dependencies
-- Launches the interactive tool
+- Launches the desktop GUI
 
 ### Manual Setup
 
@@ -46,7 +46,7 @@ The `run.sh` script automatically:
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-python -m src.cli
+python -m src.gui
 ```
 
 ---
@@ -55,6 +55,7 @@ python -m src.cli
 
 | Feature | Description |
 |---------|-------------|
+| **Desktop GUI** | Modern dark-themed tkinter interface with responsive layout |
 | **Hide Messages** | Embed secret messages in images, audio, PDFs, videos, DOCX/XLSX |
 | **AES-256 Encryption** | Military-grade encryption with PBKDF2 key derivation |
 | **Recipient Decryptor** | Zero-dependency `decryptor.py` — recipient just runs it, no pip install needed |
@@ -69,11 +70,11 @@ python -m src.cli
 ## How It Works
 
 ### Sender (You)
-1. Run `./run.sh` or `python -m src.cli`
-2. Select **[1] Hide Secret Message**
-3. Choose a carrier file (image, audio, PDF, etc.)
-4. Type your secret message
-5. Send the output file to your recipient
+1. Run `./run.sh` to open the desktop GUI
+2. Click **HIDE** and select a carrier file (image, audio, PDF, etc.)
+3. Type your secret message
+4. Save the output file
+5. Send the file to your recipient via **email, USB, or any file transfer**
 
 ### Recipient
 1. Run `python decryptor.py` (zero dependencies — just Python needed)
@@ -100,17 +101,17 @@ python -m src.cli
 ## CLI Usage
 
 ```bash
-# Hide a message
+# Launch GUI
+python -m src.gui
+
+# CLI mode (hide)
 python -m src.cli hide -m "Secret message" -p "Password123" -i image.png -o hidden.png
 
-# Extract hidden data
+# CLI mode (extract)
 python -m src.cli extract -i hidden.png -o extracted.bin
 
-# Detect steganography
+# CLI mode (detect)
 python -m src.cli detect -i suspicious.png
-
-# Scan a directory
-python -m src.cli scan -d /path/to/files
 ```
 
 ---
@@ -129,6 +130,13 @@ python -m pytest tests/ -v
 - **AES-256-CBC** with PBKDF2 key derivation (100,000 iterations)
 - **HMAC-SHA256** for tamper detection
 - **Zero dependencies** for the recipient — pure Python decryptor
+
+---
+
+## Important Notes
+
+- **Do NOT send steganographic images via WhatsApp/Telegram** — messaging apps re-encode images, destroying hidden data. Use **email attachments** or **USB** instead.
+- **JPEG carriers** are auto-converted to **PNG** for lossless steganography.
 
 ---
 

@@ -6,8 +6,8 @@ import os
 
 def main():
     if len(sys.argv) <= 1:
-        from .interactive import main_menu
-        main_menu()
+        from .gui import main as gui_main
+        gui_main()
     else:
         _click_main()
 

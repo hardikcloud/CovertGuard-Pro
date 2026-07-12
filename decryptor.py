@@ -14,7 +14,7 @@ import base64
 import os
 import sys
 
-SECRET_KEY = "uYbz+6bnmWFaH4M7n0Px+FV/oJAa5yrCKQLxOfWztKA="
+SECRET_KEY = "gzfKE9Bd3Lcn1pe3cJKqSh/h/rP6ZqQ5Q/+IKusbRBE="
 
 _SBOX = (
     0x63,0x7C,0x77,0x7B,0xF2,0x6B,0x6F,0xC5,0x30,0x01,0x67,0x2B,0xFE,0xD7,0xAB,0x76,
@@ -200,12 +200,6 @@ def _get_pixel_indices(raw_len, ihdr_data):
         pixel_indices.extend(range(base + 1, base + row_stride))
     return pixel_indices
 
-def _extract_pil_pixels(filepath):
-    """Extract pixel data from JPEG/BMP/GIF using stdlib struct on raw bytes.
-    We can't use PIL in the zero-dependency decryptor, so we handle
-    JPEG by attempting PNG first, then falling back to None."""
-    return None, None
-
 def _extract_wav_samples(filepath):
     with wave.open(filepath, "rb") as wf:
         params = wf.getparams()
@@ -263,9 +257,7 @@ def _extract_from_pdf(filepath):
 
 def _extract_hidden_data(filepath):
     ext = os.path.splitext(filepath)[1].lower()
-    if ext in (".png",):
-        return _extract_from_image(filepath)
-    elif ext in (".jpg", ".jpeg", ".bmp", ".gif"):
+    if ext in (".png", ".jpg", ".jpeg", ".bmp", ".gif"):
         return _extract_from_image(filepath)
     elif ext in (".wav", ".mp3", ".flac"):
         return _extract_from_audio(filepath)
